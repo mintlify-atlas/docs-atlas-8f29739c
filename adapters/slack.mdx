@@ -1,0 +1,359 @@
+---
+title: "Connect Heypi to Slack: Socket Mode and HTTP Mode"
+sidebarTitle: "Slack"
+description: "Set up the Heypi Slack adapter with Socket Mode for local development or HTTP mode for production, including bot scopes, event subscriptions, and access control."
+---
+
+Heypi's Slack adapter connects your agent to Slack workspaces using either Socket Mode (a persistent WebSocket connection ideal for local development) or HTTP Mode (a standard webhook receiver for production deployments). Both modes are powered by [Slack Bolt](https://slack.dev/bolt-js), and the same access control, streaming, and approval features apply to either.
+
+## Create a Slack App
+
+<Steps>
+  <Step title="Open the Slack API dashboard">
+    Go to [https://api.slack.com/apps](https://api.slack.com/apps) and click **Create New App**.
+  </Step>
+  <Step title="Choose From scratch">
+    Select **From scratch**, give your app a name, and choose the target workspace.
+  </Step>
+  <Step title="Add bot token scopes">
+    Under **OAuth & Permissions → Scopes → Bot Token Scopes**, add the following:
+
+    ```text
+    app_mentions:read
+    channels:history
+    channels:read
+    chat:write
+    chat:write.public
+    files:read
+    files:write
+    im:history
+    reactions:write
+    ```
+  </Step>
+  <Step title="Install the app to your workspace">
+    Click **Install to Workspace** and copy the **Bot User OAuth Token**:
+
+    ```bash
+    SLACK_BOT_TOKEN=xoxb-...
+    ```
+  </Step>
+</Steps>
+
+## Socket Mode vs HTTP Mode
+
+<Tabs>
+  <Tab title="Socket Mode (local dev)">
+    Socket Mode connects to Slack over a persistent WebSocket. No public URL is required, making it ideal for local development.
+
+    <Steps>
+      <Step title="Enable Socket Mode">
+        In your Slack app settings, go to **Socket Mode** and toggle it on.
+      </Step>
+      <Step title="Create an app-level token">
+        Under **Basic Information → App-Level Tokens**, create a token with the `connections:write` scope. Copy the token:
+
+        ```bash
+        SLACK_APP_TOKEN=xapp-...
+        ```
+      </Step>
+      <Step title="Configure the adapter">
+        ```typescript
+        import { createHeypi, runHeypi, slack } from "@hunvreus/heypi";
+
+        const app = createHeypi({
+          state: { root: "./state" },
+          adapters: [
+            slack({
+              botToken: process.env.SLACK_BOT_TOKEN!,
+              mode: "socket",
+              appToken: process.env.SLACK_APP_TOKEN!,
+              allow: { channels: ["C123456"] },
+              trigger: "mention",
+              reply: "thread",
+              streaming: true,
+            }),
+          ],
+          // agent: ...
+        });
+
+        await runHeypi(app);
+        ```
+      </Step>
+      <Step title="Subscribe to bot events">
+        Under **Event Subscriptions**, enable events and subscribe to:
+
+        ```text
+        app_mention
+        message.channels
+        message.im
+        ```
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="HTTP Mode (production)">
+    HTTP Mode registers a webhook receiver on heypi's shared Node HTTP listener. Slack sends signed POST requests to a public URL you control.
+
+    <Steps>
+      <Step title="Copy the signing secret">
+        Under **Basic Information**, copy the **Signing Secret**:
+
+        ```bash
+        SLACK_SIGNING_SECRET=...
+        ```
+      </Step>
+      <Step title="Configure the adapter">
+        ```typescript
+        import { createHeypi, runHeypi, slack } from "@hunvreus/heypi";
+
+        const app = createHeypi({
+          state: { root: "./state" },
+          http: { port: Number(process.env.PORT ?? 3000) },
+          adapters: [
+            slack({
+              name: "acme",
+              botToken: process.env.SLACK_BOT_TOKEN!,
+              signingSecret: process.env.SLACK_SIGNING_SECRET!,
+              mode: "http",
+              allow: { channels: ["C123456"] },
+              trigger: "mention",
+              reply: "thread",
+              streaming: true,
+            }),
+          ],
+          // agent: ...
+        });
+
+        await runHeypi(app);
+        ```
+      </Step>
+      <Step title="Point Slack to your URL">
+        In your Slack app, enable **Event Subscriptions** and set the Request URL to:
+
+        ```text
+        https://<host>/slack/acme/events
+        ```
+
+        Also set the same URL under **Interactivity & Shortcuts** so that button clicks (approvals, cancel) work.
+      </Step>
+      <Step title="Subscribe to bot events">
+        Under **Event Subscriptions → Subscribe to bot events**, add:
+
+        ```text
+        app_mention
+        message.channels
+        message.im
+        ```
+      </Step>
+    </Steps>
+
+    <Tip>
+      If you omit `name` from the config, the default route is `/slack/slack/events`. When running multiple Slack adapters in the same app, give each adapter a unique `name`.
+    </Tip>
+  </Tab>
+</Tabs>
+
+## Access Control
+
+Slack decides which events heypi receives through your app installation, OAuth scopes, event subscriptions, and channel membership. Heypi's `allow` config filters those events *after* Slack delivers them — it does not replace Slack's own delivery rules.
+
+```typescript
+slack({
+  // ...tokens and mode
+  allow: {
+    teams: ["T123"],       // Slack workspace/team IDs
+    channels: ["C123"],    // Channel IDs (non-DM channels only)
+    users: ["U123"],       // Restrict to specific users
+    dms: true,             // Allow direct messages
+  },
+  trigger: "mention",        // Only respond when @mentioned
+  threadTrigger: "message",  // In existing threads, respond to any message
+});
+```
+
+<Note>
+  `allow.channels` applies to non-DM channels only. For private channels, invite the bot to the channel, grant `groups:read`, reinstall the app, and then use `heypi slack channels --private` to discover channel IDs.
+</Note>
+
+## Streaming
+
+Enable token-by-token streaming with `streaming: true`, or tune the behavior with an object:
+
+```typescript
+slack({
+  // ...
+  streaming: true,
+
+  // Or fine-tuned:
+  streaming: {
+    intervalMs: 500,    // How often to update the draft message
+    minChars: 20,       // Minimum characters before first update
+    maxFailures: 3,     // Stop streaming after this many edit errors
+  },
+});
+```
+
+## Reply Placement
+
+Control where replies land in Slack channels:
+
+```typescript
+slack({
+  // ...
+  reply: "thread",   // Default: reply in a new thread (or existing thread)
+  // reply: "same",  // Reply in the same thread the message was in
+  // reply: "channel", // Reply directly to the channel (no thread)
+});
+```
+
+## CLI Commands
+
+Use the heypi CLI to validate your setup and discover IDs:
+
+<CardGroup cols={3}>
+  <Card title="heypi slack check" icon="circle-check">
+    Validates `SLACK_BOT_TOKEN` and prints the workspace and bot identity.
+
+    ```bash
+    pnpm exec heypi slack check --env .env
+    ```
+  </Card>
+  <Card title="heypi slack channels" icon="list">
+    Lists channel IDs visible to the bot. Add `--private` for private channels (requires `groups:read` scope).
+
+    ```bash
+    pnpm exec heypi slack channels --env .env
+    pnpm exec heypi slack channels --env .env --private
+    ```
+  </Card>
+  <Card title="heypi slack manifest" icon="file-code">
+    Generates a starter Slack app manifest for HTTP mode with the correct event subscriptions and redirect URLs.
+
+    ```bash
+    pnpm exec heypi slack manifest \
+      --url https://<host>/slack/acme/events
+    ```
+  </Card>
+</CardGroup>
+
+## Full Example
+
+The following is the complete `examples/slack-devops` entry point — a DevOps agent with Socket Mode, streaming, access control, approval gates, and scheduled jobs:
+
+```typescript
+import { existsSync } from "node:fs";
+import { loadEnvFile } from "node:process";
+import { agentFrom, consoleLogger, coreTools, createHeypi, runHeypi, slack, workspace } from "@hunvreus/heypi";
+import { createHostContext, createHostTools } from "./tools/host.js";
+import { createRunbookTools } from "./tools/runbook.js";
+
+loadEnv(".env");
+
+function loadEnv(path: string): void {
+  if (existsSync(path)) loadEnvFile(path);
+}
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing env var: ${name}`);
+  return value;
+}
+
+function optional(name: string): string | undefined {
+  return process.env[name]?.trim() || undefined;
+}
+
+function list(name: string): string[] {
+  return (process.env[name] ?? "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter(Boolean);
+}
+
+const stateRoot = "./state";
+const log = consoleLogger({ level: "debug", format: "pretty" });
+const jobChannel = optional("HEYPI_SLACK_JOB_CHANNEL");
+
+const app = createHeypi({
+  state: { root: stateRoot },
+  logger: log,
+  admin: true,
+  adapters: [
+    slack({
+      botToken: required("SLACK_BOT_TOKEN"),
+      mode: "socket",
+      appToken: required("SLACK_APP_TOKEN"),
+      allow: {
+        teams: list("HEYPI_SLACK_TEAMS"),
+        channels: list("HEYPI_SLACK_CHANNELS"),
+        users: list("HEYPI_SLACK_USERS"),
+      },
+      trigger: "mention",
+      reply: "thread",
+      streaming: true,
+    }),
+  ],
+  agent: agentFrom("./agent", {
+    id: "slack-devops",
+    model: "openai/gpt-5-mini",
+    context: [createHostContext({ root: stateRoot })],
+    tools: [
+      ...coreTools({ bash: true }),
+      ...createRunbookTools({ root: "./agent/runbooks" }),
+      ...createHostTools({ root: stateRoot, timeoutMs: 60_000 }),
+    ],
+  }),
+  approval: {
+    approvers: list("HEYPI_APPROVERS"),
+    expiresInMs: 10 * 60 * 1000,
+  },
+  jobs: jobChannel
+    ? [
+        {
+          id: "daily-health-check",
+          schedule: { cron: "0 9 * * *", timezone: "UTC" },
+          targets: { slack: { channels: [jobChannel] } },
+          prompt: "Run a daily infrastructure health check and summarize anything that needs attention.",
+          state: "active",
+        },
+        {
+          id: "idle-incident-follow-up",
+          kind: "heartbeat",
+          everyMs: 6 * 60 * 60 * 1000,
+          idleMs: 30 * 60 * 1000,
+          scope: { slack: { channels: [jobChannel] } },
+          prompt: "If an incident thread has gone quiet, ask whether follow-up is still needed.",
+          state: "paused",
+        },
+      ]
+    : [],
+  runtime: {
+    root: workspace("./workspace"),
+    scope: "channel",
+  },
+});
+
+await runHeypi(app);
+```
+
+## Common Failures
+
+<AccordionGroup>
+  <Accordion title="invalid_auth">
+    `SLACK_BOT_TOKEN` is wrong, expired, or the app was reinstalled since the token was last copied. Re-copy the bot token from **OAuth & Permissions** and update your `.env` file.
+  </Accordion>
+  <Accordion title="not_authed">
+    The token was not sent or was loaded from the wrong `.env` file. Confirm the file path passed to `--env` matches where you stored the token, and that the variable name is exactly `SLACK_BOT_TOKEN`.
+  </Accordion>
+  <Accordion title="No messages arriving in channels">
+    Check that:
+    - `app_mentions:read` and `message.channels` scopes are both added.
+    - The bot is invited to the channel (`/invite @yourbot`).
+    - Event Subscriptions are enabled and pointed at the correct URL (HTTP mode).
+  </Accordion>
+  <Accordion title="Buttons not working (approvals / cancel)">
+    Interactivity is disabled or the Interactivity URL is not set. In your Slack app settings, enable **Interactivity & Shortcuts** and set the same URL as your Event Subscriptions endpoint.
+  </Accordion>
+  <Accordion title="Socket Mode not connecting">
+    Verify `SLACK_APP_TOKEN` starts with `xapp-` and has the `connections:write` scope. The bot token (`SLACK_BOT_TOKEN`) and app token (`SLACK_APP_TOKEN`) are different — ensure you haven't swapped them.
+  </Accordion>
+</AccordionGroup>

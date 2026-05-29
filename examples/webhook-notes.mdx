@@ -1,0 +1,224 @@
+---
+title: "Webhook Note-Taking Agent with curl Examples"
+sidebarTitle: "Webhook Notes"
+description: "A minimal Heypi webhook agent that stores notes via HTTP. Covers thread creation, run status polling, follow-up messages, and approval flows with curl."
+---
+
+This is the simplest possible Heypi agent—no Slack, no Discord, no Telegram. The webhook adapter exposes a plain JSON HTTP API that any script, CI pipeline, or backend service can call with `curl`. The agent accepts a message, optionally saves a note to a local Markdown file, and returns a thread ID and run ID you can poll for the result. It is the fastest way to see Heypi working end-to-end without configuring any chat platform.
+
+## What's Included
+
+<CardGroup cols={2}>
+  <Card title="HTTP API" icon="globe">
+    A JSON webhook endpoint at `/webhook/notes/messages`. No chat platform required—any HTTP client works.
+  </Card>
+  <Card title="Thread Management" icon="messages">
+    Each POST creates or continues a thread. Follow-up messages to the same `threadId` maintain conversation context.
+  </Card>
+  <Card title="Async Run Polling" icon="rotate">
+    The initial POST returns immediately with a `runId`. Poll `/threads/:id/runs/:runId` until the run completes.
+  </Card>
+  <Card title="Note Storage" icon="file-text">
+    The `save_note` tool appends timestamped Markdown entries to `state/notes.md` with an optional topic label.
+  </Card>
+</CardGroup>
+
+## Setup
+
+<Steps>
+  <Step title="Clone or copy the example">
+    ```bash
+    cp examples/webhook-notes/.env.example examples/webhook-notes/.env
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    ```bash
+    pnpm install
+    ```
+  </Step>
+
+  <Step title="Set environment variables">
+    Edit `examples/webhook-notes/.env`. The only required custom value is the webhook secret:
+
+    ```bash
+    OPENAI_API_KEY=
+    HEYPI_WEBHOOK_SECRET=dev-secret-change-me
+    HEYPI_WEBHOOK_PORT=3000
+    ```
+
+    Set `HEYPI_WEBHOOK_SECRET` to any random string. It is used as a Bearer token in all requests. `HEYPI_WEBHOOK_PORT` defaults to `3000`.
+  </Step>
+
+  <Step title="Run the agent">
+    ```bash
+    pnpm run dev:webhook
+    # or directly:
+    node index.js
+    ```
+
+    The server listens on `http://127.0.0.1:3000` by default.
+  </Step>
+</Steps>
+
+## Configuration
+
+```ts
+const app = createHeypi({
+  state: { root: stateRoot },
+  http: {
+    host: "127.0.0.1",
+    port: Number(process.env.HEYPI_WEBHOOK_PORT ?? 3000),
+  },
+  adapters: [
+    webhook({
+      name: "notes",
+      secret: required("HEYPI_WEBHOOK_SECRET"),
+    }),
+  ],
+  agent: agentFrom("./agent", {
+    model: "openai/gpt-5-mini",
+    tools: [...coreTools({ bash: false, write: false, edit: false }), saveNote],
+  }),
+  runtime: { root: workspace("./workspace") },
+});
+```
+
+The adapter `name` determines the URL prefix: `webhook({ name: "notes" })` mounts at `/webhook/notes`. Core tools are restricted to read-only (`bash: false, write: false, edit: false`) since this is a minimal notes agent.
+
+## The `save_note` Tool
+
+```ts
+const saveNote = tool<{ note: string; topic?: string }>({
+  name: "save_note",
+  description: "Append a short note to local Markdown.",
+  parameters: Type.Object({
+    note: Type.String({ description: "Concise note to save." }),
+    topic: Type.Optional(Type.String({ description: "Optional topic label." })),
+  }),
+  execute: async ({ note, topic }) => {
+    await mkdir(dirname(notesPath), { recursive: true });
+    const prefix = topic ? `[${topic}] ` : "";
+    await appendFile(notesPath, `- ${new Date().toISOString()} ${prefix}${note}\n`, "utf8");
+    return "note saved";
+  },
+});
+```
+
+The tool appends a single line to `state/notes.md`. An optional `topic` field wraps the note with a label, e.g. `[billing] Remember to add a smoke test`.
+
+## curl Examples
+
+Replace `dev-secret-change-me` with your `HEYPI_WEBHOOK_SECRET` value, and substitute `<threadId>` / `<runId>` with values returned by previous calls.
+
+### Start a New Thread
+
+```bash
+curl -X POST http://127.0.0.1:3000/webhook/notes/messages \
+  -H "authorization: Bearer dev-secret-change-me" \
+  -H "content-type: application/json" \
+  -d '{"user":"demo","text":"Remember that the launch checklist needs a billing smoke test"}'
+```
+
+The response contains a `threadId` and `runId`:
+
+```json
+{
+  "threadId": "thread_abc123",
+  "runId": "run_xyz789"
+}
+```
+
+### Follow Up on an Existing Thread
+
+Pass the `threadId` from the previous response to continue the conversation:
+
+```bash
+curl -X POST http://127.0.0.1:3000/webhook/notes/messages \
+  -H "authorization: Bearer dev-secret-change-me" \
+  -H "content-type: application/json" \
+  -d '{"user":"demo","threadId":"thread_abc123","text":"Also add a rollback plan to the checklist"}'
+```
+
+### Check Run Status
+
+Poll this endpoint until `status` is `completed`, `failed`, or `cancelled`:
+
+```bash
+curl http://127.0.0.1:3000/webhook/notes/threads/thread_abc123/runs/run_xyz789 \
+  -H "authorization: Bearer dev-secret-change-me"
+```
+
+A completed run returns something like:
+
+```json
+{
+  "status": "completed",
+  "output": "note saved"
+}
+```
+
+### Approve a Pending Tool Call
+
+If a tool uses `confirm` (this example's `save_note` does not, but your own tools might), the run status will be `requires_action`. Approve it:
+
+```bash
+curl -X POST http://127.0.0.1:3000/webhook/notes/threads/thread_abc123/runs/run_xyz789/approve \
+  -H "authorization: Bearer dev-secret-change-me" \
+  -H "content-type: application/json" \
+  -d '{"approved": true}'
+```
+
+<Note>
+This example does not define any approval-gated tools. The approval endpoint is part of the webhook adapter's standard API and is shown here for reference. See the [Discord Project example](/examples/discord-project) for a working approval gate.
+</Note>
+
+## Agent Folder
+
+```text
+agent/
+  SOUL.md     # "You are a minimal note-taking assistant."
+  AGENTS.md   # Save useful notes with save_note; keep replies short
+```
+
+**`SOUL.md`** is intentionally minimal—a single sentence. This keeps the agent focused on its one job without behavioral noise.
+
+**`AGENTS.md`** instructs the agent to call `save_note` for notes and ask for the note to save if the message is not clearly a note.
+
+## Synchronous Mode
+
+For short, fast tasks you can request a synchronous response by adding `"sync": true` to the request body. The HTTP call blocks until the run completes and returns the final output directly instead of a `runId` to poll:
+
+```bash
+curl -X POST http://127.0.0.1:3000/webhook/notes/messages \
+  -H "authorization: Bearer dev-secret-change-me" \
+  -H "content-type: application/json" \
+  -d '{"user":"demo","text":"Save a note: deploy window is Saturday 02:00 UTC","sync":true}'
+```
+
+<Warning>
+Synchronous mode ties up the HTTP connection for the duration of the run. Use it only for fast, tool-light requests. For anything involving multiple tool calls or long reasoning chains, use the default async pattern with polling.
+</Warning>
+
+## Reply URL Callback
+
+The webhook adapter supports an optional `replyUrl` field in the request body. When set, Heypi POSTs the final run output to that URL instead of (or in addition to) the poll response. This lets upstream systems receive results passively without polling:
+
+```bash
+curl -X POST http://127.0.0.1:3000/webhook/notes/messages \
+  -H "authorization: Bearer dev-secret-change-me" \
+  -H "content-type: application/json" \
+  -d '{
+    "user": "demo",
+    "text": "Note: staging deploy passed all checks",
+    "replyUrl": "https://your-service.example.com/heypi-callback"
+  }'
+```
+
+<Note>
+This example does not configure `replyHosts`, so `replyUrl` callbacks are disabled by default. To allow callbacks to a specific host, add a `replyHosts` allowlist to the webhook adapter options.
+</Note>
+
+## Related Docs
+
+- [Webhook adapter](/adapters/webhook)

@@ -1,0 +1,189 @@
+---
+title: "Heypi CLI: Setup Checks, Diagnostics, and Database Management"
+sidebarTitle: "CLI"
+description: "The heypi CLI covers setup checks, provider diagnostics, DB migrations, and job management. Install as a dependency or run one-off commands with npx."
+---
+
+The `heypi` CLI is a separate executable shipped with the npm package. It is not part of the runtime and is not invoked by `createHeypi()`. Use it for setup checks, provider diagnostics, database migrations, approval inspection, and scheduled job management.
+
+## Installation
+
+<Tabs>
+  <Tab title="Project dependency">
+    ```bash
+    npm install @hunvreus/heypi
+    # Then run via your package manager:
+    pnpm exec heypi check
+    ```
+  </Tab>
+  <Tab title="One-off (npx)">
+    ```bash
+    npx @hunvreus/heypi check
+    ```
+  </Tab>
+</Tabs>
+
+### Environment and database flags
+
+Most provider commands load `./.env` automatically when it exists. Pass `--env <path>` to load a different file. You can also supply tokens directly with command-specific flags, but using env files keeps your setup checks aligned with the app you are about to run.
+
+Commands that inspect or migrate the database need `--db`. Apps that omit `store` use the default SQLite database at `<state.root>/heypi.db`. From your app folder, pass that path explicitly:
+
+```bash
+--db ./state/heypi.db
+```
+
+---
+
+## Commands
+
+### General
+
+```bash
+heypi check [--env .env] [--db ./state/heypi.db] [--runtime-root ./workspace]
+heypi db check --db ./state/heypi.db
+heypi db migrate --db ./state/heypi.db
+```
+
+`heypi check` verifies your Node version, checks for `OPENAI_API_KEY`, optionally validates the database, and checks that the runtime workspace directory exists.
+
+### Slack
+
+```bash
+heypi slack check [--env .env]
+heypi slack manifest [--url https://host/slack/acme/events]
+heypi slack channels [--env .env] [--private]
+heypi slack env
+```
+
+### Telegram
+
+```bash
+heypi telegram check [--env .env]
+heypi telegram observe [--env .env] [--timeout 60]
+```
+
+### Discord
+
+```bash
+heypi discord check [--env .env]
+heypi discord observe [--env .env] [--timeout 60]
+heypi discord channels [--env .env]
+heypi discord invite --client-id <application-id>
+heypi discord env
+```
+
+### Admin
+
+```bash
+heypi admin link [--state ./state] [--url http://127.0.0.1:3000] [--pid <pid>] [--json]
+```
+
+See the [Admin Panel guide](/guides/admin) for full details on how `admin link` works.
+
+### Approvals
+
+```bash
+heypi approvals list --db ./state/heypi.db [--json]
+heypi approvals show <id> --db ./state/heypi.db [--json]
+```
+
+### Jobs
+
+```bash
+heypi jobs list --db ./state/heypi.db [--agent <id>] [--json]
+heypi jobs show <id> --db ./state/heypi.db [--agent <id>] [--json]
+heypi jobs run <id> --db ./state/heypi.db [--agent <id>]
+heypi jobs pause <id> --db ./state/heypi.db [--agent <id>]
+heypi jobs resume <id> --db ./state/heypi.db [--agent <id>]
+```
+
+---
+
+## Discovery Commands
+
+These commands help you find the channel and user IDs you need in your adapter config:
+
+<AccordionGroup>
+  <Accordion title="telegram observe">
+    Waits for a delivered Telegram message, then prints the chat ID and a ready-to-paste `targets` snippet:
+
+    ```bash
+    heypi telegram observe [--env .env] [--timeout 60]
+    ```
+
+    Send `/start` to the bot or post in the target group while the command is waiting. Telegram cannot enumerate chats, so `observe` is the only way to discover a chat ID.
+  </Accordion>
+
+  <Accordion title="slack channels">
+    Lists Slack channel IDs visible to the bot and prints a `targets` snippet for each:
+
+    ```bash
+    heypi slack channels [--env .env] [--private]
+    ```
+
+    Use `--private` to include private channels (requires the appropriate Slack scope to be added to the bot).
+  </Accordion>
+
+  <Accordion title="discord channels">
+    Lists guild and channel IDs for all text channels visible to the bot:
+
+    ```bash
+    heypi discord channels [--env .env]
+    ```
+  </Accordion>
+
+  <Accordion title="discord observe">
+    Waits for a delivered Discord message and prints the guild, channel, and user IDs together with a `targets` snippet:
+
+    ```bash
+    heypi discord observe [--env .env] [--timeout 60]
+    ```
+
+    Send a DM to the bot or post in a channel it can read while the command is waiting.
+  </Accordion>
+
+  <Accordion title="slack check">
+    Validates Slack credentials and prints the workspace/team identity and bot ID:
+
+    ```bash
+    heypi slack check [--env .env]
+    ```
+
+    Also reports whether `SLACK_SIGNING_SECRET` (HTTP mode) and `SLACK_APP_TOKEN` (Socket Mode) are present.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Database Migrations
+
+```bash
+heypi db migrate --db ./state/heypi.db
+```
+
+`heypi db migrate` applies the SQL migration files shipped in the package. Applied migration hashes are recorded in the database. If a migration file changes after it was applied, the command fails instead of replaying it.
+
+<Warning>
+  After a migration file has been applied in production, treat it as immutable.
+  Generate new migrations with Drizzle's statement breakpoints rather than
+  editing the baseline file.
+</Warning>
+
+---
+
+## Approvals and Jobs
+
+<Note>
+  **Approval commands are read-only.** Use the original chat provider to approve
+  or deny requests so that the audit trail records the provider actor that made
+  the decision.
+</Note>
+
+<Note>
+  **`jobs run` marks the job due now** but does not execute it directly.
+  Execution happens on the next scheduler tick of a running Heypi app, which
+  needs the app's agent, adapters, runtime, and tools.
+</Note>
+
+Use `--agent <id>` with job commands when the database contains more than one agent, or whenever you are mutating a job.

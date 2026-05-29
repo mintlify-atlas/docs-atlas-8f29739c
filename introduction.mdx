@@ -1,0 +1,94 @@
+---
+title: "Heypi: Production Chat Agents with Approvals and Sandboxed Tools"
+sidebarTitle: "Introduction"
+description: "Heypi is a TypeScript SDK that wraps Pi with production chat infrastructure—persistent threads, sandboxed tools, approval flows, and multi-platform adapters."
+---
+
+Heypi is a TypeScript SDK that gives [Pi](https://github.com/earendil-works/pi) a production chat shell. You write a single Node.js process; Heypi connects it to Slack, Discord, Telegram, or webhooks and handles everything that vanilla Pi leaves to you—thread persistence, human approvals, scoped file sandboxes, scheduled turns, and an admin panel. If you have ever prototyped an AI agent that fell apart the moment it reached real users, Heypi fills that gap.
+
+## The Problems Heypi Solves
+
+Raw language-model agents work great in a notebook and break down in production for three predictable reasons:
+
+- **No persistence.** Every message starts a fresh context; the agent forgets who it is talking to.
+- **No safety rails.** Nothing stops the agent from running a destructive shell command or leaking files to the wrong channel.
+- **No operational visibility.** You cannot see what the agent is doing, pause a risky action, or audit what ran and when.
+
+Heypi is designed around those three failure modes. Threads persist in SQLite. Tools run inside scoped sandboxes. Every tool call that matters can pause for a human approval before it executes.
+
+## Architecture at a Glance
+
+One Node.js process hosts the entire app. Inside that process:
+
+- **Adapters** accept inbound messages from Slack, Discord, Telegram, or HTTP webhooks and route them to the handler.
+- **The handler** resolves the conversation thread, queues the turn, and forwards it to a Pi agent session.
+- **SQLite state** stores threads, messages, turns, approval records, and scheduled-job state under a single `state.root` directory you configure.
+- **Scoped runtimes** give each channel (or user, adapter, or agent) its own sandboxed workspace for file and shell operations.
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    Node.js process                       │
+│                                                          │
+│  Slack ──┐                                               │
+│  Discord ─┤── Adapters ── Handler ── Pi Agent session    │
+│  Telegram ┤              │                               │
+│  Webhook ─┘          SQLite state                        │
+│                      Scoped runtimes                     │
+└─────────────────────────────────────────────────────────┘
+```
+
+## Packages
+
+| Package | Purpose |
+|---|---|
+| `@hunvreus/heypi` | Core SDK: adapters, agent runtime, approvals, scheduling, store |
+| `@hunvreus/heypi-runtime-docker` | Experimental: Docker container runtime provider |
+| `@hunvreus/heypi-runtime-gondolin` | Experimental: lightweight VM runtime provider |
+
+The core package is stable and self-contained. The two runtime packages are experimental previews for teams that need stronger sandbox isolation than the built-in `just-bash` runtime provides.
+
+## Requirements
+
+<Note>
+  Heypi requires **Node.js 22 or newer**. Document conversion (PDF, Office files) requires **Python 3** with `uv` or with MarkItDown pre-installed.
+</Note>
+
+## Features
+
+<CardGroup cols={2}>
+  <Card title="Multi-Platform Adapters" icon="plug">
+    Built-in adapters for Slack (Socket Mode and HTTP), Discord, Telegram, and webhooks. All share the same approval, streaming, and busy-thread behavior.
+  </Card>
+  <Card title="Sandboxed Tools" icon="shield-halved">
+    The built-in `just-bash` runtime isolates every shell and file call to a scoped workspace. Docker and Gondolin providers add container- and VM-level isolation.
+  </Card>
+  <Card title="Human Approval Flows" icon="user-check">
+    Any tool call can pause for a named approver before it executes. Slack, Telegram, and Discord render native approval buttons; approvals are in-place and resume the turn transparently.
+  </Card>
+  <Card title="Scheduled Jobs" icon="clock">
+    `cron` jobs run on a wall-clock schedule. `heartbeat` jobs sweep known chats after a configurable idle window—useful for daily check-ins or proactive follow-ups.
+  </Card>
+  <Card title="Scoped Memory" icon="database">
+    Persistent model context scoped to a channel, user, adapter, or agent. Write policy is configurable: `auto`, `approvers`-only, or `off`.
+  </Card>
+  <Card title="Admin UI" icon="gauge">
+    A local admin panel for inspecting threads, approvals, and scheduled jobs. Enable with `admin: true` in your config.
+  </Card>
+</CardGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Install Heypi, create an agent folder, and run your first Slack agent in under five minutes.
+  </Card>
+  <Card title="Agent Folder" icon="folder-open" href="/agent-folder">
+    Learn the SOUL.md and AGENTS.md conventions and how to inject dynamic context.
+  </Card>
+  <Card title="Tools & Approvals" icon="wrench" href="/concepts/tools-and-approvals">
+    Add custom tools, configure sandbox rules, and route risky commands to human approvers.
+  </Card>
+  <Card title="Adapters" icon="satellite-dish" href="/adapters">
+    Configure Slack, Discord, Telegram, and webhook adapters with per-channel allow lists and streaming.
+  </Card>
+</CardGroup>

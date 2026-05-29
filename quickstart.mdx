@@ -1,47 +1,158 @@
 ---
-title: "Quickstart"
-description: "Begin with a guide on the fastest path to a successful outcome"
+title: "Get Started with Heypi in Under 5 Minutes"
+sidebarTitle: "Quickstart"
+description: "Install @hunvreus/heypi, scaffold an agent folder, connect a Slack adapter, and run your first chat agent with sandboxed tools and approval flows."
 ---
 
-Describe how someone begins using your product. What is the first thing they need to do? Are there any prerequisites?
-
-A quickstart should take someone from zero to using your product. They'll get a quick win and a sense of what they can accomplish.
-
-## Prerequisites
-
-Before you begin, you must have:
-
-- Requirement one (for example, Node.js 18+, a free account, an API key)
-- Requirement two (for example, a compatible device, a compatible browser, a compatible operating system)
-
-## Get started
+This guide walks you from zero to a running Slack chat agent. You will install Heypi, write a minimal agent folder, connect a Slack adapter, and call `runHeypi` to bring everything online. The whole setup fits in one TypeScript file and a pair of Markdown files.
 
 <Steps>
-  <Step title="Install">
-    Describe how to install your product or sign up.
 
-    ```bash
-    npm install your-package
-    ```
-  </Step>
-  <Step title="Configure">
-    Describe any setup or configuration needed before first use.
+### Install Heypi
 
-    ```bash
-    your-cli init
-    ```
-  </Step>
-  <Step title="Run it">
-    Show the first thing a user does to see it working.
+Install the core package with your preferred package manager.
 
-    ```bash
-    your-cli start
-    ```
-  </Step>
-</Steps>
+<CodeGroup>
+
+```bash npm
+npm install @hunvreus/heypi
+```
+
+```bash yarn
+yarn add @hunvreus/heypi
+```
+
+```bash pnpm
+pnpm add @hunvreus/heypi
+```
+
+</CodeGroup>
+
+Heypi requires **Node.js 22 or newer**. No other system dependencies are needed for a basic Slack setup.
+
+### Set Environment Variables
+
+Heypi needs credentials for your chat platform and your AI model provider. For the Slack quickstart:
+
+```bash .env
+SLACK_BOT_TOKEN=xoxb-your-bot-token
+SLACK_APP_TOKEN=xapp-your-app-level-token
+OPENAI_API_KEY=sk-your-openai-key
+```
+
+<Note>
+  `OPENAI_API_KEY` is read directly by Pi through its normal provider auth path—Heypi does not read it itself. You can pass `model` explicitly to `agentFrom()` or set `HEYPI_MODEL` (e.g. `openai/gpt-4o-mini`); Heypi does **not** pick a model implicitly.
+</Note>
+
+To use a different model provider, set `HEYPI_MODEL` to any `provider/model-name` string that Pi supports, or pass `model` in code (shown in the next step).
+
+### Create the Agent Folder
+
+The agent folder holds your agent's identity and operating rules. Create a minimal one:
+
+```bash
+mkdir agent
+```
+
+```md agent/SOUL.md
+You are a helpful DevOps assistant for the engineering team.
+Answer concisely. Use plain language.
+Prefer safe, auditable actions over shortcuts.
+```
+
+```md agent/AGENTS.md
+- Always confirm destructive operations before running them.
+- Do not access resources outside the project workspace.
+- If unsure, ask for clarification rather than guessing.
+```
+
+`SOUL.md` sets the agent's identity and voice. `AGENTS.md` provides standing operating rules. Both are optional—Heypi falls back to a sensible default assistant identity if either file is missing. See [Agent Folder](/agent-folder) for the full convention.
+
+### Create index.ts
+
+Create your entry point with the following code. This is the complete minimal app:
+
+```ts index.ts
+import { agentFrom, createHeypi, runHeypi, slack, workspace } from "@hunvreus/heypi";
+
+const app = createHeypi({
+  state: { root: "./state" },
+  adapters: [
+    slack({
+      botToken: process.env.SLACK_BOT_TOKEN!,
+      appToken: process.env.SLACK_APP_TOKEN!,
+    }),
+  ],
+  agent: agentFrom("./agent", { model: "openai/gpt-4o-mini" }),
+  runtime: { root: workspace("./workspace") },
+});
+
+await runHeypi(app);
+```
+
+What each part does:
+
+| Config key | Purpose |
+|---|---|
+| `state.root` | Directory for SQLite database, admin material, and session files |
+| `adapters` | One or more platform connectors—Slack here, but Discord/Telegram/webhook work the same way |
+| `agent` | Loads identity, rules, and model config from the agent folder |
+| `runtime.root` | Sandboxed workspace root for file and shell tools |
+
+`runHeypi(app)` starts the app and installs `SIGINT`/`SIGTERM` handlers so the process drains in-flight turns and shuts down cleanly. Press **Ctrl+C** to stop it during development.
+
+### Run the Agent
+
+Compile and run:
+
+```bash
+# If using tsx / ts-node
+npx tsx index.ts
+
+# If compiled to JavaScript
+node index.js
+```
+
+Invite your Slack bot to a channel and send it a message. Heypi will create a thread, route your message to Pi, and stream the reply back. SQLite state is written to `./state/heypi.db` and the sandboxed workspace lives in `./workspace`.
 
 <Tip>
-  Give people a way to get help. This could be a link to a support page, a chat with a customer support agent, or a forum for your product.
-
-  Example: Need help? Reach out to us at [support@yourcompany.com](mailto:support@yourcompany.com).
+  Use `heypi check` to verify your Slack credentials and bot scopes before running the app for the first time. See [CLI](/guides/cli) for the full command reference.
 </Tip>
+
+### (Optional) Add Approval Flows
+
+For any tool call that could be destructive—deploying code, paging a service, deleting files—add an approver list. When a tool with `confirm` defined is invoked, Heypi pauses the turn and posts an approval prompt with native Slack buttons. The turn resumes only after an approver clicks **Approve**.
+
+```ts index.ts
+const app = createHeypi({
+  state: { root: "./state" },
+  adapters: [
+    slack({
+      botToken: process.env.SLACK_BOT_TOKEN!,
+      appToken: process.env.SLACK_APP_TOKEN!,
+    }),
+  ],
+  agent: agentFrom("./agent", { model: "openai/gpt-4o-mini" }),
+  runtime: { root: workspace("./workspace") },
+  approval: {
+    approvers: ["U123456"], // Slack user IDs of people who can approve
+  },
+});
+
+await runHeypi(app);
+```
+
+<Note>
+  For production deployments, also configure `allow` on the adapter (to restrict which channels can trigger the agent), an explicit `runtime.justBash.network` policy, and a named `approval.approvers` list. Running without these in a public Slack workspace is not recommended.
+</Note>
+
+</Steps>
+
+## What's Next
+
+You have a running Slack agent with a sandboxed workspace. From here:
+
+- **[Agent Folder](/agent-folder)** — Add skills, extensions, and dynamic context providers to the agent folder.
+- **[Tools & Approvals](/concepts/tools-and-approvals)** — Write custom tools, configure `commandConfirm` allow/block rules, and test approval flows.
+- **[Adapters](/adapters)** — Add Discord, Telegram, or webhook adapters alongside Slack.
+- **[Scope & Memory](/concepts/scope-and-memory)** — Enable persistent model memory scoped to users or channels.

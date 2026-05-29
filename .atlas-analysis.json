@@ -1,0 +1,97 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Heypi",
+  "projectDescription": "A TypeScript SDK for building chat agents with approvals and sandboxed tools, deployable to Slack, Discord, Telegram, and webhooks.",
+  "theme": "luma",
+  "primaryColor": "#242b2c",
+  "lightColor": "#6a6a6d",
+  "darkColor": "#ebeaea",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "agent-folder"
+            ]
+          },
+          {
+            "group": "Adapters",
+            "pages": [
+              "adapters/slack",
+              "adapters/telegram",
+              "adapters/discord",
+              "adapters/webhook"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/tools-and-approvals",
+              "concepts/scope-and-memory",
+              "concepts/scheduling",
+              "concepts/runtime",
+              "concepts/chat-behavior"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/extending",
+              "guides/admin",
+              "guides/cli"
+            ]
+          },
+          {
+            "group": "Examples",
+            "pages": [
+              "examples/slack-devops",
+              "examples/discord-project",
+              "examples/telegram-workout",
+              "examples/webhook-notes"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Built-in Slack, Discord, Telegram, and webhook adapters",
+    "Human approval flows for tool calls with native provider buttons",
+    "Sandboxed tool execution via just-bash, Docker, or Gondolin VM runtimes",
+    "Scoped memory and persistent conversation threads",
+    "Cron and heartbeat-based job scheduling",
+    "Streaming responses and busy-thread management",
+    "Admin web UI for thread inspection, approvals, and job management",
+    "CLI for setup, diagnostics, and database migrations",
+    "Custom tool API with TypeBox parameter validation",
+    "Attachment handling with optional PDF/Office document conversion"
+  ],
+  "publicApiSurface": [
+    "createHeypi(config)",
+    "runHeypi(app)",
+    "agentFrom(path, options)",
+    "slack(config)",
+    "discord(config)",
+    "telegram(config)",
+    "webhook(config)",
+    "tool(definition)",
+    "coreTools(config)",
+    "commandConfirm(options)",
+    "classifyCommand(command)",
+    "workspace(root)",
+    "sqliteStore(options)",
+    "consoleLogger(options)",
+    "modelConfig(options)",
+    "Adapter (interface from @hunvreus/heypi/adapter)",
+    "Store (interface from @hunvreus/heypi/store)",
+    "RuntimeProvider (interface from @hunvreus/heypi/runtime)",
+    "AttachmentStore (interface from @hunvreus/heypi/attachments)",
+    "dockerRuntime(options) from @hunvreus/heypi-runtime-docker",
+    "gondolinRuntime(options) from @hunvreus/heypi-runtime-gondolin"
+  ]
+}

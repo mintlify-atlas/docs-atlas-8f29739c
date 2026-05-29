@@ -1,0 +1,226 @@
+---
+title: "Discord Project Assistant with Streaming and Approval Gates"
+sidebarTitle: "Discord Project"
+description: "A Discord agent with project notes, approval-gated status updates, streaming responses, and TypeBox tool schema validation in under 80 lines."
+---
+
+This example builds a team project assistant that lives in your Discord server. It shows the middle tier of Heypi complexity—more realistic than the Telegram example but much leaner than the Slack DevOps one. The agent tracks project notes and status updates in a local Markdown file, streams replies back to Discord as they generate, and routes any status-change request through an approval gate before writing anything permanent.
+
+## What's Included
+
+<CardGroup cols={2}>
+  <Card title="Streaming Replies" icon="bolt">
+    Responses stream token-by-token into Discord as the model generates them, keeping the conversation feel snappy.
+  </Card>
+  <Card title="Approval-Gated Status" icon="shield-check">
+    `set_project_status` requires explicit approval before appending to the notes file; the approval card shows Project, Status, and Reason.
+  </Card>
+  <Card title="Project Notes" icon="notebook">
+    `project_note` appends timestamped notes to `state/project-notes.md` instantly, no approval needed.
+  </Card>
+  <Card title="TypeBox Schemas" icon="code">
+    All three custom tools use `@sinclair/typebox` for parameter validation—the same pattern you'd use in production.
+  </Card>
+</CardGroup>
+
+## Setup
+
+<Steps>
+  <Step title="Clone or copy the example">
+    ```bash
+    cp examples/discord-project/.env.example examples/discord-project/.env
+    ```
+  </Step>
+
+  <Step title="Install dependencies">
+    ```bash
+    pnpm install
+    ```
+  </Step>
+
+  <Step title="Set environment variables">
+    Edit `examples/discord-project/.env`:
+
+    ```bash
+    DISCORD_BOT_TOKEN=<discord-bot-token>
+    OPENAI_API_KEY=<openai-api-key>
+
+    # Optional comma-separated allowlists.
+    HEYPI_DISCORD_GUILDS=
+    HEYPI_DISCORD_CHANNELS=
+    HEYPI_DISCORD_USERS=
+    HEYPI_APPROVERS=
+    ```
+
+    Leave the allowlists empty to accept every event Discord delivers. Set comma-separated IDs to restrict which guilds, channels, or users may trigger the agent.
+  </Step>
+
+  <Step title="Enable Message Content Intent">
+    In the [Discord Developer Portal](https://discord.com/developers/applications), open your application and go to **Bot → Privileged Gateway Intents**. Enable **Message Content Intent**. Without it, the bot cannot read message text.
+  </Step>
+
+  <Step title="Invite the bot to your server">
+    Generate an invite URL and check your token:
+
+    ```bash
+    pnpm heypi discord check --env examples/discord-project/.env
+    ```
+
+    Then invite with the required scopes:
+
+    ```bash
+    pnpm exec heypi discord invite --client-id <your-client-id>
+    ```
+
+    Use `pnpm heypi discord channels` or `pnpm heypi discord observe` to find IDs for `HEYPI_DISCORD_GUILDS`, `HEYPI_DISCORD_CHANNELS`, and `HEYPI_APPROVERS`.
+  </Step>
+
+  <Step title="Run the agent">
+    ```bash
+    pnpm run dev:discord
+    # or directly:
+    node index.js
+    ```
+
+    Mention the bot in any allowed channel to start: `@heypi help`.
+  </Step>
+</Steps>
+
+## Configuration
+
+```ts
+const app = createHeypi({
+  state: { root: stateRoot },
+  adapters: [
+    discord({
+      token: required("DISCORD_BOT_TOKEN"),
+      allow: {
+        guilds: list("HEYPI_DISCORD_GUILDS"),
+        channels: list("HEYPI_DISCORD_CHANNELS"),
+        users: list("HEYPI_DISCORD_USERS"),
+      },
+      trigger: "mention",
+      streaming: true,
+    }),
+  ],
+  agent: agentFrom("./agent", {
+    model: "openai/gpt-5-mini",
+    tools: [...coreTools(), projectNote, setProjectStatus, readProjectNotes],
+  }),
+  approval: {
+    approvers: list("HEYPI_APPROVERS"),
+    expiresInMs: 10 * 60 * 1000,
+  },
+  runtime: { root: workspace("./workspace") },
+});
+```
+
+`streaming: true` enables token-by-token streaming into Discord. `approval.expiresInMs` sets a 10-minute window for pending approvals before they expire automatically.
+
+## Custom Tools
+
+All three tools are defined inline in `index.ts` using `tool()` from `@hunvreus/heypi` and TypeBox parameter schemas.
+
+### `project_note` — Append a Note (No Approval)
+
+Appends a timestamped note to `state/project-notes.md`. Runs immediately with no confirmation step:
+
+```ts
+const projectNote = tool<{ note: string; project?: string }>({
+  name: "project_note",
+  description: "Append a short project note to the local project log.",
+  parameters: Type.Object({
+    note: Type.String({ description: "Concise note to save." }),
+    project: Type.Optional(Type.String({ description: "Project or workstream name." })),
+  }),
+  execute: async ({ note, project }) => {
+    await mkdir(dirname(notesPath), { recursive: true });
+    const prefix = project ? `[${project}] ` : "";
+    await appendFile(notesPath, `- ${new Date().toISOString()} ${prefix}${note}\n`, "utf8");
+    return "project note saved";
+  },
+});
+```
+
+### `set_project_status` — Status Update (Approval Required)
+
+Appends a status change to `state/project-notes.md` but only after an approver confirms the details. The `confirm` function builds the approval card:
+
+```ts
+const setProjectStatus = tool<{ project: string; status: string; reason: string }>({
+  name: "set_project_status",
+  description: "Append an approved project status update.",
+  parameters: Type.Object({
+    project: Type.String({ description: "Project or workstream name." }),
+    status: Type.String({ description: "New status, e.g. on track, blocked, at risk, shipped." }),
+    reason: Type.String({ description: "Short reason for the status change." }),
+  }),
+  confirm: ({ project, status, reason }) => ({
+    message: "Update project status.",
+    details: [
+      { label: "Project", value: String(project) },
+      { label: "Status", value: String(status) },
+      { label: "Reason", value: String(reason) },
+    ],
+  }),
+  execute: async ({ project, status, reason }) => {
+    await mkdir(dirname(notesPath), { recursive: true });
+    await appendFile(
+      notesPath,
+      `- ${new Date().toISOString()} [${project}] status=${status}; ${reason}\n`,
+      "utf8"
+    );
+    return `status updated: ${project} is ${status}`;
+  },
+});
+```
+
+<Note>
+The `confirm` function returning an object (not `false`) is what triggers the approval gate. Heypi surfaces the `message` and `details` fields as a structured card in Discord. The agent does **not** ask for confirmation in chat—the platform adapter handles the interaction.
+</Note>
+
+### `read_project_notes` — Read Saved Notes
+
+Returns the full contents of `state/project-notes.md`, or a friendly message if no notes have been saved yet:
+
+```ts
+const readProjectNotes = tool({
+  name: "read_project_notes",
+  description: "Read saved project notes.",
+  parameters: Type.Object({}),
+  execute: async () => {
+    try {
+      return await readFile(notesPath, "utf8");
+    } catch {
+      return "No project notes yet.";
+    }
+  },
+});
+```
+
+## Agent Folder
+
+```text
+agent/
+  SOUL.md     # Persona: direct, practical, careful with team project state
+  AGENTS.md   # Operating guidance: when to call each tool, keep replies short
+```
+
+**`SOUL.md`** sets a one-line persona: *"You are direct, practical, and careful with team project state."*
+
+**`AGENTS.md`** tells the agent to call `project_note` when asked to record a note, call `set_project_status` with the project, new status, and a short reason when asked to change status, and never ask the user to confirm in chat—the app handles the gate for the concrete update.
+
+## Try It Out
+
+```text
+@bot note that frontend polish is blocking the beta
+@bot set the mobile-beta status to blocked because design QA found layout regressions
+@bot summarize current project notes
+```
+
+The second message triggers an approval card in Discord. An approver (anyone with the bot if `HEYPI_APPROVERS` is empty, or only listed user IDs if set) must click **Approve** before the status is written.
+
+## Related Docs
+
+- [Discord adapter](/adapters/discord)
+- [Tools & approvals](/concepts/tools-and-approvals)

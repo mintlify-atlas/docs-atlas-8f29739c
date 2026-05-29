@@ -1,0 +1,148 @@
+---
+title: "Heypi Admin Panel: Monitor Threads, Approvals, and Jobs"
+sidebarTitle: "Admin Panel"
+description: "Enable the Heypi admin UI to inspect threads, manage pending approvals, view scheduled jobs, browse memory files, and review agent configuration."
+---
+
+The Heypi admin panel is a lightweight web UI served under `/admin/*`. It is disabled by default and shares the same HTTP listener as the Slack HTTP mode and webhook adapters. Enable it with a single option in your `createHeypi` config:
+
+```ts
+createHeypi({
+  // ...
+  state: { root: "./state" },
+  admin: true,
+});
+```
+
+The default binding is `127.0.0.1:3000`. On loopback, Heypi logs a one-time login URL at startup that expires after five minutes.
+
+---
+
+## Admin Pages
+
+<CardGroup cols={2}>
+  <Card title="/admin" icon="comments">
+    Chats view with recent threads and a timeline for the selected thread.
+  </Card>
+  <Card title="/admin/threads/:id" icon="timeline">
+    Full thread timeline showing user, assistant, approval, and tool activity.
+  </Card>
+  <Card title="/admin/approvals" icon="circle-check">
+    Pending approvals list, paged with a maximum of 50 per page.
+  </Card>
+  <Card title="/admin/jobs" icon="clock">
+    Scheduled jobs configured through app-level `jobs`, paged at 50 per page.
+  </Card>
+  <Card title="/admin/memory" icon="database">
+    Read-only, paged memory file table with escaped file contents. Useful for `memory.scope: "user"` agents where each user has a separate file.
+  </Card>
+  <Card title="/admin/configuration" icon="gear">
+    Summary of agent, model, runtime, HTTP, adapter, memory, and process start configuration.
+  </Card>
+</CardGroup>
+
+---
+
+## Authentication
+
+<Tabs>
+  <Tab title="Default (one-time link)">
+    On loopback, Heypi logs a one-time login URL when it starts. The link expires after five minutes.
+
+    If it expires while the process is still running, mint a fresh one from the CLI:
+
+    ```bash
+    heypi admin link
+    ```
+
+    This reads `server.<pid>.json` and the local admin secret, signs a short-lived canonical-state-root-scoped URL, and prints it. The `--state`, `--url`, and `--pid` flags are available for non-default setups.
+  </Tab>
+  <Tab title="Local dev only (no auth)">
+    For local UI testing, you can disable authentication entirely:
+
+    ```ts
+    createHeypi({
+      state: { root: "./state" },
+      admin: { auth: false },
+    });
+    ```
+
+    <Warning>
+      `auth: false` is only accepted on loopback hosts and must never be used
+      for production. Do not expose an `auth: false` server on a public or
+      non-loopback interface.
+    </Warning>
+  </Tab>
+  <Tab title="Production">
+    For non-loopback deployments, put admin behind HTTPS and an access-controlled proxy. `secureCookies: true` is required outside loopback. A manual `secret` is optional — without one, login is only through one-time links minted from local admin state.
+
+    ```ts
+    createHeypi({
+      state: { root: "./state" },
+      http: { host: "0.0.0.0", port: 3000 },
+      admin: {
+        secret: process.env.HEYPI_ADMIN_SECRET!,
+        secureCookies: true,
+      },
+    });
+    ```
+
+    <Warning>
+      Do not expose the admin panel over plain HTTP in production.
+    </Warning>
+  </Tab>
+</Tabs>
+
+### `heypi admin link`
+
+The `admin link` CLI command mints a fresh one-time login URL from local admin state without contacting the running server:
+
+```bash
+heypi admin link [--state ./state] [--url http://127.0.0.1:3000] [--pid <pid>] [--json]
+```
+
+| Flag | Description |
+|---|---|
+| `--state <path>` | Path to the Heypi state directory. Auto-discovered if omitted. |
+| `--url <url>` | Override the descriptor URL, e.g. through a tunnel or proxy. Still probed against the descriptor instance ID. |
+| `--pid <pid>` | Select one descriptor when multiple instances share the same state root. |
+| `--json` | Print `{ url, expiresAt }` as JSON instead of just the URL. |
+
+---
+
+## Live Updates
+
+The browser opens a Server-Sent Events stream at `/admin/events`. Overview counters update live. List pages refresh when the server-side revision changes. Thread pages only refresh when the selected thread changes.
+
+---
+
+## Security Notes
+
+<AccordionGroup>
+  <Accordion title="Reserved route prefix">
+    `/admin` is a reserved route prefix. Non-admin adapters cannot register routes under it.
+  </Accordion>
+  <Accordion title="Sessions">
+    Sessions are opaque random tokens stored only as hashes in process memory. They are never written to disk.
+  </Accordion>
+  <Accordion title="One-time login links">
+    Links are HMAC-signed with the local admin secret, scoped to the canonical state root, expire quickly (default 5 minutes), and are single-use within the running process. A process restart clears the in-memory used-link cache, but unexpired links still expire by timestamp.
+  </Accordion>
+  <Accordion title="Auth boundary">
+    `state.root` is the admin auth boundary. Use a separate state root per agent when login access should be separated. Admin activity, approvals, and calls are filtered by agent when a database is shared.
+  </Accordion>
+  <Accordion title="Memory display">
+    Memory is shown as escaped text, not rendered Markdown. Contents are treated as untrusted data.
+  </Accordion>
+  <Accordion title="Static assets">
+    Admin CSS and JavaScript are served locally from `/admin/assets/*`. The admin panel does not load any UI assets from a CDN.
+  </Accordion>
+  <Accordion title="CSRF protection">
+    Unsafe actions require a CSRF token and same-origin check.
+  </Accordion>
+</AccordionGroup>
+
+<Info>
+  `<state.root>/admin/secret` holds generated local admin signing material.
+  Keep the `state/` directory private and do not commit it to version control.
+</Info>

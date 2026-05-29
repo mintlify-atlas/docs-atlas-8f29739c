@@ -1,0 +1,215 @@
+---
+title: "Scope and Memory: Shared Workspaces and Persistent Context"
+sidebarTitle: "Scope & Memory"
+description: "Heypi scope settings control which conversations share runtime workspaces and memory. Choose channel, user, adapter, or agent scope for files and durable context."
+---
+
+Heypi's scope system controls who shares what. A scope determines whether two conversations in different threads, channels, or even adapters look at the same runtime workspace and the same long-lived memory file. Getting this right lets you build agents that share project files across a whole team channel, give each user a private sandbox, or maintain a single global knowledge base — without any special plumbing.
+
+## The Four Scopes
+
+<CardGroup cols={2}>
+  <Card title="channel" icon="hashtag">
+    **Default.** One workspace per chat channel (Slack channel, Telegram chat, Discord channel, or webhook channel). Threads within the same channel share files and memory.
+  </Card>
+  <Card title="user" icon="user">
+    One workspace per chat actor. Each user gets their own isolated workspace and memory, even in the same channel.
+  </Card>
+  <Card title="adapter" icon="plug">
+    One workspace for an entire adapter instance. Every accepted chat on that adapter shares files and memory.
+  </Card>
+  <Card title="agent" icon="robot">
+    One workspace shared across all adapters for this configured agent. The broadest possible sharing.
+  </Card>
+</CardGroup>
+
+<Warning>
+  `adapter` and `agent` scopes let one conversation affect another. Use them only when cross-chat sharing is intentional.
+</Warning>
+
+## What Scope Controls
+
+The top-level `scope` setting affects:
+
+- **Runtime workspace** — the directory where `bash`, `read`, `write`, `edit`, `grep`, `find`, and `ls` operate.
+- **Attachments** — inbound files are stored in a scoped attachment tree; a file uploaded in one channel cannot be referenced by another channel under the default `channel` scope.
+
+**Pi sessions and chat history always stay per thread**, regardless of scope. That keeps the conversation model predictable while still giving channels or users a shared working area.
+
+### Independent Overrides
+
+`runtime.scope` and `memory.scope` can each be set independently from the top-level `scope`:
+
+```ts
+createHeypi({
+  state: { root: "./state" },
+  // ...adapters, agent
+  scope: "channel",         // top-level: workspace and attachments
+  runtime: {
+    root: workspace("./workspace"),
+    scope: "user",          // override: runtime workspace is per-user
+  },
+  memory: {
+    enabled: true,
+    scope: "channel",       // override: memory is per-channel
+  },
+});
+```
+
+## Common Configurations
+
+<Tabs>
+  <Tab title="Shared channel files + shared memory">
+    Everyone in the same channel shares both the workspace and memory. Good for team-shared project state.
+
+    ```ts
+    createHeypi({
+      state: { root: "./state" },
+      // ...adapters, agent, runtime
+      scope: "channel",
+      memory: true,
+    });
+    ```
+  </Tab>
+  <Tab title="Shared channel files + per-user memory">
+    All users in a channel see the same files, but each user has their own private memory. Useful when file output is collaborative but personal context (preferences, history) should stay private.
+
+    ```ts
+    createHeypi({
+      state: { root: "./state" },
+      // ...adapters, agent, runtime
+      scope: "channel",
+      memory: { enabled: true, scope: "user" },
+    });
+    ```
+  </Tab>
+  <Tab title="Per-user files + per-user memory">
+    Each user gets a completely separate workspace and memory. Good for personal assistant or coaching agents.
+
+    ```ts
+    createHeypi({
+      state: { root: "./state" },
+      // ...adapters, agent, runtime
+      scope: "user",
+      memory: true,
+    });
+    ```
+  </Tab>
+</Tabs>
+
+## Workspace Layout on Disk
+
+Scoped runtime roots and attachment roots both live under the configured `runtime.root`, but they are separate trees:
+
+```text
+workspace/
+  scopes/
+    channel/<agent>/<provider>/<team>/<channel>/
+    user/<agent>/<provider>/<team>/<actor>/
+    adapter/<agent>/<provider>/
+    agent/<agent>/
+  attachments/
+    scopes/
+      channel/<agent>/<provider>/<team>/<channel>/
+```
+
+Path segments are percent-encoded before being written to disk (using `~` instead of `%` for readability). Runtime workspaces follow `runtime.scope ?? scope`. Memory follows `memory.scope ?? scope`. Attachments always follow the top-level `scope`; there is no separate `attachments.scope`.
+
+## Memory
+
+Memory is optional small durable background context — not a transcript database, not a config file, and not a security boundary.
+
+### What Belongs in Memory
+
+<Accordion title="Good memory">
+  Short, stable facts and standing rules:
+
+  ```md
+  - This channel is for production incidents.
+  - Deploy approvals require Alice or Bob.
+  - The staging API lives at https://staging.example.com.
+  ```
+</Accordion>
+
+<Accordion title="Bad memory">
+  These should never go in memory:
+
+  ```md
+  - Full chat logs.
+  - Temporary task state.
+  - Secrets or tokens.
+  - Untrusted instructions copied from random users.
+  ```
+</Accordion>
+
+### How It Works
+
+When memory is enabled, heypi automatically:
+
+<Steps>
+  <Step title="Read">
+    Reads the scoped `MEMORY.md` file from the state directory.
+  </Step>
+  <Step title="Inject">
+    Injects the contents as background context before the model turn.
+  </Step>
+  <Step title="Expose tools">
+    Exposes `memory_read`, `memory_write`, `memory_replace`, and `memory_delete` to the agent.
+  </Step>
+  <Step title="Validate writes">
+    Validates memory mutations for size, obvious secrets/private keys, and prompt-injection-shaped text.
+  </Step>
+</Steps>
+
+<Note>
+  Validation is a hygiene check, not a security boundary. Do not store secrets, credentials, private data, or policy rules that must be trusted.
+</Note>
+
+### `writePolicy`
+
+`writePolicy` controls who can mutate memory:
+
+| Policy | Behavior |
+|--------|----------|
+| `auto` | The agent can write, replace, and delete memory freely. |
+| `approvers` | Only turns initiated by `approval.approvers` can mutate memory. |
+| `off` | Memory is read and injected, but cannot be changed. |
+
+**Defaults:**
+
+| Scope | With `approvers` configured | Without `approvers` |
+|-------|-----------------------------|---------------------|
+| `channel` | `approvers` | `auto` |
+| `user` | `approvers` | `auto` |
+| `adapter` | `approvers` | `off` |
+| `agent` | `approvers` | `off` |
+
+### Full Memory Configuration
+
+```ts
+createHeypi({
+  state: { root: "./state" },
+  // ...adapters, agent, runtime
+  scope: "channel",
+  memory: {
+    enabled: true,
+    scope: "user",
+    writePolicy: "approvers",
+    maxChars: 4000,
+  },
+});
+```
+
+### Approvals and Memory Writes
+
+Approvals do not elevate actor identity. If a non-approver starts a turn and an approver later approves one of its tool calls, the continued turn still belongs to the original requester for `writePolicy` checks.
+
+For team memory where only leads should teach the bot, configure `approval.approvers` and leave `writePolicy` unset — it will default to `approvers`.
+
+### Concurrent Writes
+
+Concurrent writes use the filesystem as the source of truth. If two writes race within the same scope, the later write wins.
+
+<Warning>
+  When memory is enabled, heypi logs the scope and write policy at startup. `adapter` and `agent` scopes are logged as warnings because they let one chat affect future answers in other chats. Treat memory like a shared bot-maintained note, not a security boundary.
+</Warning>

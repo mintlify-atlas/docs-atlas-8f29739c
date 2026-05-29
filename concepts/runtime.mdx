@@ -1,0 +1,270 @@
+---
+title: "Sandboxed Runtimes: just-bash, Docker, and Gondolin VMs"
+sidebarTitle: "Runtime"
+description: "Heypi's runtime system executes bash commands and file operations in isolated scopes. Choose just-bash, Docker containers, or Gondolin VMs for tool sandboxing."
+---
+
+The runtime is heypi's command, file, and search API. When the agent calls `bash`, `read`, `write`, `grep`, or any other core tool, those calls go through the configured runtime. The runtime enforces the scoped workspace root, path containment, file size limits, and (for `just-bash`) network isolation. Custom tools can also use the runtime explicitly through `ctx.runtime` when they need sandboxed command or file work.
+
+## Built-in Runtimes
+
+<CardGroup cols={3}>
+  <Card title="just-bash" icon="shield-halved">
+    **Default.** Runs commands in a subprocess with network disabled by default and strict path containment. The safe choice for team-facing agents.
+  </Card>
+  <Card title="guarded-bash" icon="triangle-exclamation">
+    Host bash with regex guardrails. Useful for dev or trusted environments. Not a sandbox — runs directly on the host.
+  </Card>
+  <Card title="host-bash" icon="skull">
+    Unrestricted host bash. For admin or developer-only agents. Do not use with untrusted users.
+  </Card>
+</CardGroup>
+
+## Basic Configuration
+
+```ts
+import { workspace } from "@hunvreus/heypi";
+
+runtime: {
+  root: workspace("./workspace"),
+  // scope: "user", // optional; defaults to the top-level scope
+}
+```
+
+`workspace()` resolves the given path relative to `process.cwd()`. Use it to get an absolute path for the runtime root. Set `runtime.name` only when choosing `guarded-bash` or `host-bash`; `just-bash` is the default and does not need an explicit name.
+
+## `just-bash` Network Configuration
+
+Network access is **disabled by default** in `just-bash`. Without explicit network config, commands like `curl` and `wget` are unavailable even if `commandConfirm()` would allow them.
+
+<Tabs>
+  <Tab title="Allow specific URLs">
+    Enable access only to the URLs your agent needs:
+
+    ```ts
+    runtime: {
+      root: workspace("./workspace"),
+      justBash: {
+        network: {
+          allowedUrlPrefixes: ["https://docs.example.com"],
+        },
+      },
+    }
+    ```
+  </Tab>
+  <Tab title="Full internet access">
+    For trusted or dev agents that need arbitrary outbound access:
+
+    ```ts
+    runtime: {
+      root: workspace("./workspace"),
+      justBash: {
+        network: {
+          dangerouslyAllowFullInternetAccess: true,
+        },
+      },
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## File and Search Limits
+
+File and search tools enforce size and traversal limits. Configure them under `runtime.limits`:
+
+| Option | Default | Description |
+|--------|---------|-------------|
+| `maxFileBytes` | — | Maximum bytes that `read` will inline |
+| `maxScanBytes` | — | Maximum bytes that `grep` will scan |
+| `maxEntries` | — | Maximum entries that `find` and `ls` will return |
+
+## Docker Runtime
+
+<Info>
+  `@hunvreus/heypi-runtime-docker` is an experimental preview. Its API and operational behavior may change before heypi 1.0.
+</Info>
+
+The Docker runtime runs heypi's `bash`, `read`, `write`, `edit`, `grep`, `find`, and `ls` tools inside a scoped Docker container.
+
+### Requirements
+
+- Docker CLI on `PATH`
+- Running Docker daemon
+- A Linux image with `bash` and standard POSIX utilities: `sh`, `find`, `awk`, `wc`, `sed`, `cat`, `head`
+
+### Install
+
+```bash
+npm install @hunvreus/heypi-runtime-docker
+```
+
+### Configuration
+
+```ts
+import { dockerRuntime } from "@hunvreus/heypi-runtime-docker";
+
+runtime: {
+  root: workspace("./workspace"),
+  scope: "channel",
+  provider: dockerRuntime({
+    image: "debian:bookworm-slim",
+    network: "none",
+    idleMs: 10 * 60 * 1000,
+    timeoutMs: 120_000,
+    env: { NODE_ENV: "production" },
+    labels: { "com.example.app": "ops-agent" },
+    user: "1000:1000",
+    extraRunArgs: ["--cpus", "1"],
+    limits: {
+      maxFileBytes: 1_000_000,
+      maxScanBytes: 5_000_000,
+      maxEntries: 10_000,
+    },
+  }),
+}
+```
+
+### Behavior
+
+- One warm container is kept **per runtime scope**.
+- The scoped runtime root is bind-mounted at `/workspace` inside the container.
+- Commands run with `docker exec` inside the container.
+- File and search tools run shell scripts inside the container — they do not read or write through host filesystem shortcuts.
+- Containers stop after `idleMs` with no use. Set `idleMs: false` to keep them until app shutdown.
+- Network defaults to `"none"`. Set `network: "bridge"` or another Docker network only when the agent needs network access.
+- Containers are labeled with `heypi.runtime=docker` and scope metadata for local inspection.
+
+### Management Hooks
+
+```ts
+const provider = dockerRuntime({ image: "debian:bookworm-slim" });
+const [status] = (await provider.status?.()) ?? [];
+
+if (status) await provider.restart?.(status.scope);
+if (status) await provider.stop?.(status.scope);
+await provider.cleanup?.();
+```
+
+<Warning>
+  Docker itself is trusted host infrastructure. Anyone who can control the Docker daemon can control the host.
+</Warning>
+
+## Gondolin VM Runtime
+
+<Info>
+  `@hunvreus/heypi-runtime-gondolin` is an experimental preview. Its API and operational behavior may change before heypi 1.0.
+</Info>
+
+The Gondolin runtime runs heypi's tools inside a lightweight QEMU-backed VM. No daemon, auth token, or hosted service is required.
+
+### Requirements
+
+- Node.js 23.6 or newer
+- QEMU installed:
+
+```bash
+# macOS
+brew install qemu
+
+# Debian / Ubuntu
+sudo apt install qemu-system-arm
+```
+
+Internet access is needed on first run so Gondolin can download and cache its Alpine guest image.
+
+### Install
+
+```bash
+npm install @hunvreus/heypi-runtime-gondolin
+```
+
+### Configuration
+
+```ts
+import { gondolinRuntime } from "@hunvreus/heypi-runtime-gondolin";
+
+runtime: {
+  root: workspace("./workspace"),
+  scope: "channel",
+  provider: gondolinRuntime({
+    idleMs: 10 * 60 * 1000,
+    timeoutMs: 120_000,
+    env: { NODE_ENV: "production" },
+    mounts: {
+      "/shared": "./shared",
+    },
+    secrets: {
+      EXAMPLE_API_KEY: {
+        value: process.env.EXAMPLE_API_KEY!,
+        hosts: ["api.example.com"],
+      },
+    },
+    limits: {
+      maxFileBytes: 1_000_000,
+      maxScanBytes: 5_000_000,
+      maxEntries: 10_000,
+    },
+  }),
+}
+```
+
+### Behavior
+
+- One warm VM is kept **per runtime scope**.
+- The scoped runtime root is mounted at `/workspace`.
+- VM egress is **open by default**. Use `secrets` with per-host `hosts` restrictions to limit where credentials can flow.
+- Secrets are exposed through HTTP hooks inside the VM — the agent never sees raw secret values.
+- VMs stop after `idleMs` with no use. Set `idleMs: false` to keep them until app shutdown.
+- Extra host directories can be mounted with `mounts`.
+- Timed out, cancelled, or crashed VM executions close the VM; the next call starts a fresh one.
+
+### Management Hooks
+
+```ts
+const provider = gondolinRuntime();
+const [status] = (await provider.status?.()) ?? [];
+
+if (status) await provider.restart?.(status.scope);
+if (status) await provider.stop?.(status.scope);
+await provider.cleanup?.();
+```
+
+## Cold Start Behavior
+
+When a managed runtime (Docker or Gondolin) is starting up, heypi emits a progress event rendered as `runtimeStarting`. This defaults to `"Preparing runtime..."` and can be customized or disabled:
+
+```ts
+messages: {
+  runtimeStarting: "Spinning up sandbox...", // or false to use default progress text
+  runtimeFailed: "Runtime failed. Ask an admin to check the server logs.",
+}
+```
+
+## Attachment Handling
+
+Inbound attachments are stored in a scoped tree separate from the runtime workspace. When heypi inlines an attachment:
+
+| Attachment type | Handling |
+|-----------------|----------|
+| Text-like files | Inlined as text into the prompt |
+| Images | Passed to Pi as image inputs |
+| PDFs / Office documents | Converted to Markdown (optional) |
+| Unsupported binaries | Kept as attachment references |
+
+### Optional Document Conversion
+
+Enable PDF and Office document conversion:
+
+```ts
+attachments: { process: { documents: true } }
+```
+
+The bundled `heypi-convert-document` wrapper uses Microsoft MarkItDown through Python. Prewarm it during deploy to avoid first-run latency:
+
+```bash
+heypi-convert-document --setup
+```
+
+<Note>
+  Document conversion requires Python 3 plus either `uv` or MarkItDown already installed in your Python environment.
+</Note>
