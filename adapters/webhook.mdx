@@ -1,7 +1,7 @@
 ---
 title: "Heypi Webhook Adapter: Generic HTTP API for Agents"
 sidebarTitle: "Webhook"
-description: "The Heypi webhook adapter exposes a JSON HTTP API for internal systems. Covers auth, thread management, async/sync modes, callback URLs, and approval integration."
+description: "Heypi's webhook adapter exposes a JSON HTTP API for internal systems. Covers auth, thread management, async and sync modes, callback URLs, and approvals."
 ---
 
 The webhook adapter exposes a generic JSON HTTP interface so that internal systems, scripts, and pipelines can send messages to your heypi agent over plain HTTP — no chat platform required. It is async-first, supports callback URLs for fire-and-forget workflows, and includes a sync mode for short blocking requests. The adapter registers routes on heypi's shared Node HTTP listener and is inbound-only: scheduled jobs cannot target webhook adapters.
@@ -69,6 +69,21 @@ Use a long random string (at least 32 bytes of entropy). Treat it like an API to
 | `maxInFlight` | `32` | Maximum concurrent in-flight runs |
 
 Webhook payloads are for short JSON messages, not file uploads. The `maxInFlight` cap is in-process only — it is not a distributed rate limiter.
+
+## Request Body Fields
+
+Every message request body may include:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `text` | `string` | ✅ | The message text to process. Must be non-empty after trimming. |
+| `user` | `string` | — | Caller identity (used in logs and for cancel authorization). |
+| `threadId` | `string` | — | Existing thread to follow up on. Omit to start a new thread. |
+| `eventId` | `string` | — | Caller-supplied idempotency key; defaults to the generated `runId`. |
+| `data` | `unknown` | — | Arbitrary extra data forwarded to the agent handler. |
+| `replyUrl` | `string` | — | Callback URL for the completed run result (requires `replyHosts`). |
+| `sync` | `boolean` | — | Wait for the result in the same HTTP response (see Sync mode). |
+| `timeoutMs` | `number` | — | Per-request sync timeout in milliseconds (capped at 30 000). |
 
 ## Start a Thread
 
@@ -152,12 +167,13 @@ Run state is persisted to heypi's store, so a restarted process can still serve 
     If `replyHosts` is empty or omitted, requests with `replyUrl` are rejected with a `400` error.
   </Tab>
   <Tab title="Sync">
-    Pass `"sync": true` to wait for the result in the same HTTP response. The request blocks up to 25 seconds (configurable via `syncTimeoutMs`, capped at 30 seconds). If the run finishes in time, the response is `200` with the final payload; otherwise it returns `202` with the current running state.
+    Pass `"sync": true` to wait for the result in the same HTTP response. The request blocks up to 25 seconds (configurable via `syncTimeoutMs` on the adapter, or per-request via `timeoutMs`, capped at 30 seconds). If the run finishes in time, the response is `200` with the final payload; otherwise it returns `202` with the current running state.
 
     ```json
     {
       "text": "status",
-      "sync": true
+      "sync": true,
+      "timeoutMs": 10000
     }
     ```
 

@@ -145,4 +145,13 @@ The browser opens a Server-Sent Events stream at `/admin/events`. Overview count
 <Info>
   `<state.root>/admin/secret` holds generated local admin signing material.
   Keep the `state/` directory private and do not commit it to version control.
+  `<state.root>/admin/server.<pid>.json` holds non-secret listener discovery
+  data (including the instance ID the CLI uses to reject stale descriptors). It
+  is written only after the HTTP listener has a real port.
+</Info>
+
+<Info>
+  **v1 does not include:** chat-issued admin links, approval execution from the
+  web UI, config editing, secret editing, or shell access. Approve or reject
+  requests from the original chat provider.
 </Info>

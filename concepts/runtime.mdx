@@ -1,7 +1,7 @@
 ---
 title: "Sandboxed Runtimes: just-bash, Docker, and Gondolin VMs"
 sidebarTitle: "Runtime"
-description: "Heypi's runtime system executes bash commands and file operations in isolated scopes. Choose just-bash, Docker containers, or Gondolin VMs for tool sandboxing."
+description: "Heypi executes bash and file tools through a scoped runtime. Pick the built-in just-bash sandbox, Docker containers, or Gondolin QEMU VMs."
 ---
 
 The runtime is heypi's command, file, and search API. When the agent calls `bash`, `read`, `write`, `grep`, or any other core tool, those calls go through the configured runtime. The runtime enforces the scoped workspace root, path containment, file size limits, and (for `just-bash`) network isolation. Custom tools can also use the runtime explicitly through `ctx.runtime` when they need sandboxed command or file work.

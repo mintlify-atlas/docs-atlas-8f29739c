@@ -1,7 +1,7 @@
 ---
-title: "Connect Heypi to Slack: Socket Mode and HTTP Mode"
+title: "Slack Adapter: Connect Heypi in Socket or HTTP Mode"
 sidebarTitle: "Slack"
-description: "Set up the Heypi Slack adapter with Socket Mode for local development or HTTP mode for production, including bot scopes, event subscriptions, and access control."
+description: "Set up Heypi's Slack adapter in Socket Mode for local dev or HTTP mode for production. Covers bot scopes, event subscriptions, and access control."
 ---
 
 Heypi's Slack adapter connects your agent to Slack workspaces using either Socket Mode (a persistent WebSocket connection ideal for local development) or HTTP Mode (a standard webhook receiver for production deployments). Both modes are powered by [Slack Bolt](https://slack.dev/bolt-js), and the same access control, streaming, and approval features apply to either.
@@ -185,10 +185,27 @@ slack({
 
   // Or fine-tuned:
   streaming: {
-    intervalMs: 500,    // How often to update the draft message
-    minChars: 20,       // Minimum characters before first update
-    maxFailures: 3,     // Stop streaming after this many edit errors
+    intervalMs: 1000,   // How often to update the draft message (default: 1000 ms)
+    minChars: 40,       // Minimum characters before first update (default: 40)
+    maxFailures: 3,     // Stop streaming after this many edit errors (default: 3)
   },
+});
+```
+
+## Progress Indicator
+
+By default, heypi posts a "Working..." placeholder message in the thread (after a short delay) and reacts with 👀 on the original message while a turn is running. Customize or disable this with `progress`:
+
+```typescript
+slack({
+  // ...
+  progress: {
+    reaction: "hourglass",  // Emoji reaction on the original message (default: "eyes"); set false to disable
+    message: "On it...",    // Placeholder message text (default: "Working..."); set false to disable
+    delayMs: 1000,          // Delay before showing the placeholder (default: 750 ms)
+  },
+  // Or disable entirely:
+  // progress: false,
 });
 ```
 

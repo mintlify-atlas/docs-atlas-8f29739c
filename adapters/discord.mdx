@@ -1,7 +1,7 @@
 ---
-title: "Connect Heypi to Discord via the Gateway"
+title: "Discord Adapter: Connect Heypi via the Gateway API"
 sidebarTitle: "Discord"
-description: "Set up the Heypi Discord adapter using discord.js. Create a bot application, configure gateway intents, discover guild and channel IDs, and manage access control."
+description: "Set up Heypi's Discord adapter with discord.js. Create a bot, configure gateway intents, discover guild and channel IDs, and control access."
 ---
 
 Heypi connects to Discord through the Discord Gateway using [discord.js](https://discord.js.org/). The adapter listens for `MessageCreate` and `InteractionCreate` events, handles approval button clicks, and supports streaming responses. Message Content Intent must be explicitly enabled in the Developer Portal for the bot to read non-mention message text.

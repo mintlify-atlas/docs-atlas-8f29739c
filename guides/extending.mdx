@@ -1,5 +1,5 @@
 ---
-title: "Extending Heypi: Custom Tools, Adapters, Stores, and Runtimes"
+title: "Extending Heypi: Custom Tools, Adapters, Stores, Runtimes"
 sidebarTitle: "Extending"
 description: "Heypi's extension points include custom tools, adapters, stores, attachment stores, and runtime providers. All are code-first with TypeScript interfaces."
 ---
@@ -245,13 +245,14 @@ import type { Store } from "@hunvreus/heypi/store";
     The built-in adapters are concrete provider integrations, not subclassable base classes.
 
     ```ts
-    type Adapter = {
+    interface Adapter {
       name: string;
       kind: string;
       start(input: AdapterStart): Promise<void>;
+      ready?(input: AdapterStart): Promise<void>;
       send?(target: AdapterTarget, out: Outbound, input?: AdapterStart): Promise<void>;
       stop?(): Promise<void>;
-    };
+    }
     ```
   </Accordion>
 

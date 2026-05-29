@@ -1,7 +1,7 @@
 ---
-title: "Webhook Note-Taking Agent with curl Examples"
+title: "Webhook Notes: Minimal Agent with HTTP and curl Examples"
 sidebarTitle: "Webhook Notes"
-description: "A minimal Heypi webhook agent that stores notes via HTTP. Covers thread creation, run status polling, follow-up messages, and approval flows with curl."
+description: "A minimal Heypi webhook agent that stores notes via HTTP. Covers thread creation, async run status polling, follow-up messages, and sync mode with curl."
 ---
 
 This is the simplest possible Heypi agent—no Slack, no Discord, no Telegram. The webhook adapter exposes a plain JSON HTTP API that any script, CI pipeline, or backend service can call with `curl`. The agent accepts a message, optionally saves a note to a local Markdown file, and returns a thread ID and run ID you can poll for the result. It is the fastest way to see Heypi working end-to-end without configuring any chat platform.
@@ -120,12 +120,14 @@ curl -X POST http://127.0.0.1:3000/webhook/notes/messages \
   -d '{"user":"demo","text":"Remember that the launch checklist needs a billing smoke test"}'
 ```
 
-The response contains a `threadId` and `runId`:
+The response contains a `threadId`, `runId`, and the initial `status`:
 
 ```json
 {
+  "ok": true,
   "threadId": "thread_abc123",
-  "runId": "run_xyz789"
+  "runId": "run_xyz789",
+  "status": "running"
 }
 ```
 
@@ -142,7 +144,7 @@ curl -X POST http://127.0.0.1:3000/webhook/notes/messages \
 
 ### Check Run Status
 
-Poll this endpoint until `status` is `completed`, `failed`, or `cancelled`:
+Poll this endpoint until `status` is `done`, `failed`, or `cancelled`:
 
 ```bash
 curl http://127.0.0.1:3000/webhook/notes/threads/thread_abc123/runs/run_xyz789 \
@@ -153,24 +155,20 @@ A completed run returns something like:
 
 ```json
 {
-  "status": "completed",
-  "output": "note saved"
+  "ok": true,
+  "threadId": "thread_abc123",
+  "runId": "run_xyz789",
+  "status": "done",
+  "text": "note saved"
 }
 ```
 
-### Approve a Pending Tool Call
+### Pending Approval
 
-If a tool uses `confirm` (this example's `save_note` does not, but your own tools might), the run status will be `requires_action`. Approve it:
-
-```bash
-curl -X POST http://127.0.0.1:3000/webhook/notes/threads/thread_abc123/runs/run_xyz789/approve \
-  -H "authorization: Bearer dev-secret-change-me" \
-  -H "content-type: application/json" \
-  -d '{"approved": true}'
-```
+If a tool uses `confirm`, the status endpoint returns `status: "pending_approval"` along with an `approval` object describing the pending action. In that case, the approval must be handled through one of the configured approver identities (set via `HEYPI_APPROVERS`). This example's `save_note` tool has no confirmation step, so runs proceed directly to `done`.
 
 <Note>
-This example does not define any approval-gated tools. The approval endpoint is part of the webhook adapter's standard API and is shown here for reference. See the [Discord Project example](/examples/discord-project) for a working approval gate.
+The webhook adapter does not expose a dedicated REST approve endpoint. Approvals in webhook integrations are handled through the configured approver system. See the [Discord Project example](/examples/discord-project) for a working approval gate.
 </Note>
 
 ## Agent Folder

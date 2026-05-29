@@ -1,5 +1,5 @@
 ---
-title: "Heypi CLI: Setup Checks, Diagnostics, and Database Management"
+title: "Heypi CLI: Setup Checks, Diagnostics, and DB Management"
 sidebarTitle: "CLI"
 description: "The heypi CLI covers setup checks, provider diagnostics, DB migrations, and job management. Install as a dependency or run one-off commands with npx."
 ---
@@ -51,7 +51,7 @@ heypi db migrate --db ./state/heypi.db
 
 ```bash
 heypi slack check [--env .env]
-heypi slack manifest [--url https://host/slack/acme/events]
+heypi slack manifest [--url https://host/slack/slack/events]
 heypi slack channels [--env .env] [--private]
 heypi slack env
 ```
@@ -187,3 +187,11 @@ heypi db migrate --db ./state/heypi.db
 </Note>
 
 Use `--agent <id>` with job commands when the database contains more than one agent, or whenever you are mutating a job.
+
+---
+
+## Document Conversion
+
+`heypi-convert-document` is a separate binary shipped alongside the `heypi` CLI. It is used internally by the attachment processing pipeline and is not a subcommand of `heypi`. You do not call it directly in normal usage — it is invoked by the running Heypi process when document conversion is enabled via `attachments.process`.
+
+The binary requires Python 3 and either `uv` or MarkItDown installed in the Python environment.

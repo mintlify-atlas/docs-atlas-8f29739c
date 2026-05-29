@@ -70,7 +70,7 @@ Use plain language and keep responses focused on the user's goal.
 import { agentFrom } from "@hunvreus/heypi";
 
 const agent = agentFrom("./agent", {
-  model: "openai/gpt-4o-mini",
+  model: "openai/gpt-5-mini",
 });
 ```
 
@@ -79,10 +79,13 @@ const agent = agentFrom("./agent", {
 | Option | Type | Description |
 |---|---|---|
 | `id` | `string` | Agent identifier. Defaults to the directory name. |
-| `model` | `string \| ModelConfig` | Model in `provider/name` form (e.g. `openai/gpt-4o-mini`) or a `ModelConfig` object. Required unless `HEYPI_MODEL` is set. |
+| `model` | `string \| ModelConfig` | Model in `provider/name` form (e.g. `openai/gpt-5-mini`) or a `ModelConfig` object. Required unless `HEYPI_MODEL` is set. |
 | `soul` | `string` | Inline soul text. Overrides `SOUL.md` when provided. |
 | `prompt` | `string` | Inline agent prompt. Overrides `AGENTS.md` when provided. |
+| `systemPrompt` | `string` | Full runtime-prompt override. Overrides `SYSTEM.md` when provided. Bypasses the normal `SOUL.md` + `AGENTS.md` composition. |
 | `context` | `AgentContextProvider[]` | Array of async functions that inject dynamic context blocks into each turn. |
+| `skills` | `string[]` | Paths to extra Pi skill directories for this agent. Overrides the `skills/` folder when provided. |
+| `extensions` | `string[]` | Paths to extra Pi extension directories for this agent. Overrides the `extensions/` folder when provided. |
 | `tools` | `AgentToolDefinition[]` | Custom and core tool definitions for this agent. |
 
 ## Dynamic Context with `context`
@@ -94,7 +97,7 @@ import { agentFrom } from "@hunvreus/heypi";
 
 const agent = agentFrom("./agent", {
   id: "devops",
-  model: "openai/gpt-4o-mini",
+  model: "openai/gpt-5-mini",
   soul: "You are a concise DevOps assistant.",
   prompt: "Prefer safe, auditable actions.",
   context: [
@@ -117,9 +120,12 @@ Each provider function receives an `AgentContextInput` object:
 | `channelName` | `string?` | Human-readable channel name, if available |
 | `actor` | `string` | User ID of the message sender |
 | `actorName` | `string?` | Display name of the sender, if available |
-| `thread` | `string?` | Thread ID within the channel |
+| `thread` | `string?` | Platform thread ID within the channel |
+| `threadName` | `string?` | Human-readable thread name, if available |
 | `threadId` | `string` | Internal Heypi thread identifier |
 | `turnId` | `string?` | Internal identifier for the current turn |
+| `inputMessageId` | `string?` | Internal identifier for the triggering message |
+| `trace` | `string?` | Trace identifier for the current turn, if set |
 
 Return a `string` for a plain text block, or an object with an optional `title` and required `text` for a labelled block. Return `undefined`, `null`, or `false` to skip injection for this turn.
 
@@ -160,7 +166,7 @@ agentFrom("./agent", {
 Or you can keep all content in files and pass only `model`:
 
 ```ts
-agentFrom("./agent", { model: "openai/gpt-4o-mini" });
+agentFrom("./agent", { model: "openai/gpt-5-mini" });
 ```
 
 Files and code options are merged, with code values taking precedence over file contents. This means you can store the base identity in `SOUL.md` and inject a per-deployment override in code without duplicating the file.

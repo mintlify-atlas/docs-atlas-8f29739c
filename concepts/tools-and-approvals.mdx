@@ -1,7 +1,7 @@
 ---
-title: "Tools and Approval Flows in Heypi Agents"
+title: "Heypi Core Tools, Custom Tools, and Approval Flows"
 sidebarTitle: "Tools & Approvals"
-description: "Heypi agents use sandboxed core tools and custom tools with human approval gates. Learn how to define tools, configure confirmations, and control command risk."
+description: "Heypi agents use sandboxed core tools and custom tools with approval gates. Define confirmations, control command risk, and configure approvers."
 ---
 
 Heypi gives your agent a curated set of runtime-backed tools for shell, files, and search, and lets you add your own. Every tool call can be gated behind a human approval step: heypi pauses the turn, sends an approval card to your chat platform, and replays the call only after a human says yes. Approvals are first-class — persisted in SQLite, rendered with native buttons on Slack, Telegram, and Discord, and resolvable by text command on every adapter.
@@ -129,6 +129,18 @@ The `confirm` field controls whether a call requires human approval. It can be a
   </Tab>
 </Tabs>
 
+### `policyReason` (Audit-Only)
+
+The `ConfirmResult` type also accepts a `policyReason` field. Unlike `message`, it is **not** shown as the main approval text in cards or buttons — it is recorded for policy audit purposes only. Use it to capture the rule or pattern that triggered approval (for example, the regex that matched):
+
+```ts
+confirm: ({ command }) => ({
+  message: "Run bash command.",
+  policyReason: "approval by /\\bcurl\\b/i", // audit trail only, not shown to approvers
+  details: [{ label: "Command", value: command, format: "code" }],
+})
+```
+
 ### Approval `details`
 
 Each entry in `details` is a label/value pair shown in the approval card:
@@ -207,7 +219,7 @@ Each parsed command segment is classified independently, and the highest risk wi
     If any `approve` pattern matches → **request approval**
   </Step>
   <Step title="Built-in approval patterns">
-    Patterns like `curl`, `wget`, `ssh`, `docker`, `kubectl`, `terraform`, `helm`, `ufw`, `firewall-cmd`, `iptables`, `nft`, `git push`, `npm publish` → **request approval**
+    Patterns like `curl`, `wget`, `ssh`, `scp`, `rsync`, `docker`, `kubectl`, `terraform`, `helm`, firewall changes (`ufw`, `firewall-cmd`, `iptables`, `nft`), `git push`, `npm publish`, `pnpm publish`, and `rm -rf` (without a trailing `/`) → **request approval**
   </Step>
   <Step title="Default">
     No match → **allow**
@@ -219,6 +231,8 @@ Each parsed command segment is classified independently, and the highest risk wi
 </Warning>
 
 If the shell cannot be parsed, classification fails closed and requires approval.
+
+`classifyCommand()` is exported for lower-level use when you need to inspect the `CommandRisk` result directly. Most code should use `commandConfirm()` instead, which wraps classification into the tool `confirm` contract.
 
 ## Using `ctx.runtime` in Custom Tools
 

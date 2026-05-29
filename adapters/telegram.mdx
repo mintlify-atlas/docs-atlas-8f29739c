@@ -1,5 +1,5 @@
 ---
-title: "Connect Heypi to Telegram with Long Polling"
+title: "Telegram Adapter: Set Up Heypi Bot with Long Polling"
 sidebarTitle: "Telegram"
 description: "Set up the Heypi Telegram adapter using long polling. Create a bot with BotFather, discover chat IDs, configure access control, and handle groups and DMs."
 ---
@@ -70,15 +70,17 @@ const app = createHeypi({
 await runHeypi(app);
 ```
 
-### Access Control Options
+### Config Reference
 
-| Option | Type | Description |
-|--------|------|-------------|
-| `chats` | `string[]` | Group or channel chat IDs (not applied to DMs) |
-| `users` | `string[]` | User IDs allowed to interact with the bot |
-| `dms` | `boolean` | Whether to accept direct messages |
-| `trigger` | `"mention" \| "message"` | `"mention"` requires `@botusername`; `"message"` responds to all messages |
-| `threadTrigger` | `"mention" \| "message" \| false` | Override trigger for forum topic replies |
+The `allow` object controls which chats and users can trigger the bot. The `trigger` and `threadTrigger` options are top-level adapter config, not nested under `allow`:
+
+| Option | Nested under | Type | Description |
+|--------|-------------|------|-------------|
+| `allow.chats` | `allow` | `string[]` | Group or channel chat IDs (not applied to DMs) |
+| `allow.users` | `allow` | `string[]` | User IDs allowed to interact with the bot |
+| `allow.dms` | `allow` | `boolean` | Whether to accept direct messages |
+| `trigger` | top-level | `"mention" \| "message"` | `"mention"` requires `@botusername`; `"message"` responds to all messages |
+| `threadTrigger` | top-level | `"mention" \| "message" \| false` | Override trigger for forum topic replies |
 
 Telegram decides which updates heypi receives through bot membership, privacy mode, and long-polling delivery. Heypi's `allow` config only filters updates *after* Telegram delivers them.
 

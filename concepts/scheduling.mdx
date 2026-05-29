@@ -1,7 +1,7 @@
 ---
-title: "Scheduling Cron and Heartbeat Jobs in Heypi"
+title: "Scheduling Cron and Heartbeat Jobs in Heypi Agents"
 sidebarTitle: "Scheduling"
-description: "Heypi's built-in scheduler runs cron and heartbeat jobs inside your Node process. No external cron required. Learn job types, targets, scopes, and reliability."
+description: "Heypi's built-in scheduler runs cron and heartbeat jobs in your Node process. Learn job types, schedule formats, targets, scopes, and reconciliation."
 ---
 
 Heypi can create proactive agent turns on a schedule — no external cron daemon, no queue server, no separate service. The scheduler runs inside your Node process alongside the adapters. When a scheduled turn fires, it uses the same thread history, the same tools, and the same approval flows as any user-initiated message.
@@ -144,12 +144,14 @@ When the agent returns this exact string for a scheduled turn, heypi records the
 Inspect and manage jobs from the command line:
 
 ```bash
-heypi jobs list   --db ./state/heypi.db --agent slack-devops
-heypi jobs show   --db ./state/heypi.db --job daily-checkin
-heypi jobs run    --db ./state/heypi.db --job daily-checkin
-heypi jobs pause  --db ./state/heypi.db --job daily-checkin
-heypi jobs resume --db ./state/heypi.db --job daily-checkin
+heypi jobs list              --db ./state/heypi.db [--agent <id>] [--json]
+heypi jobs show <id>         --db ./state/heypi.db [--agent <id>] [--json]
+heypi jobs run  <id>         --db ./state/heypi.db [--agent <id>]
+heypi jobs pause <id>        --db ./state/heypi.db [--agent <id>]
+heypi jobs resume <id>       --db ./state/heypi.db [--agent <id>]
 ```
+
+Use `--agent` when a database contains more than one agent, or whenever mutating a job. `jobs run` marks the job as due immediately; the running heypi process executes it on its next scheduler tick.
 
 ## Limitations
 
